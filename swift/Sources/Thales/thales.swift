@@ -1,5 +1,11 @@
 import ThalesBridge
 
+public func execute_json_ffi<GenericToRustStr: ToRustStr>(_ request_json: GenericToRustStr) throws -> RustString {
+    return try request_json.toRustStr({ request_jsonAsRustStr in
+        try { let val = __swift_bridge__$execute_json_ffi(request_jsonAsRustStr); if val.is_ok { return RustString(ptr: val.ok_or_err!) } else { throw RustString(ptr: val.ok_or_err!) } }()
+    })
+}
+
 public func parse_equation_ffi<GenericToRustStr: ToRustStr>(_ input: GenericToRustStr) throws -> RustString {
     return try input.toRustStr({ inputAsRustStr in
         try { let val = __swift_bridge__$parse_equation_ffi(inputAsRustStr); if val.is_ok { return RustString(ptr: val.ok_or_err!) } else { throw RustString(ptr: val.ok_or_err!) } }()

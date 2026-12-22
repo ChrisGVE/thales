@@ -221,6 +221,8 @@ typedef struct __swift_bridge__$Option$FourierSeriesResultFFI {
   __swift_bridge__$FourierSeriesResultFFI val;
 } __swift_bridge__$Option$FourierSeriesResultFFI;
 struct __private__ResultPtrAndPtr
+__swift_bridge__$execute_json_ffi(struct RustStr request_json);
+struct __private__ResultPtrAndPtr
 __swift_bridge__$parse_equation_ffi(struct RustStr input);
 struct __private__ResultPtrAndPtr
 __swift_bridge__$parse_expression_ffi(struct RustStr input);
