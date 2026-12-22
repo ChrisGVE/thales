@@ -413,7 +413,7 @@ mod tests {
         // The log_part denominator should be squarefree
         let log_den = result.log_part.denominator();
         if !result.log_part.is_zero() {
-            let sqf = log_den.squarefree_factorization();
+            let sqf = log_den.yun_sqf();
             for factor in &sqf {
                 assert_eq!(
                     factor.multiplicity, 1,
