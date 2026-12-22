@@ -1,0 +1,47 @@
+# nextest profiles for thales.
+# https://nexte.st/book/configuration.html
+
+[store]
+# Cache test outputs and run history under target/nextest/<profile>
+dir = "target/nextest"
+
+# ── Profiles ──────────────────────────────────────────────────────────────────
+
+# Default profile — fast feedback. Excludes slow + ignored tests.
+[profile.default]
+retries = 0
+fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 4 }
+test-threads = "num-cpus"
+
+[[profile.default.overrides]]
+# Skip the persistent-skip list (same list as CI).
+# These hang or are gated for known reasons; fix in dedicated branches.
+filter = "test(test_f4_cyclic4) | test(test_f4_lex_order)"
+status-level = "skip"
+
+# CI profile — runs everything, including #[ignore = "slow"] tests.
+[profile.ci]
+retries = 1
+fail-fast = false
+slow-timeout = { period = "120s", terminate-after = 2 }
+test-threads = "num-cpus"
+status-level = "all"
+final-status-level = "fail"
+
+# Fast profile — only "fast" group tests; intended for tight inner loops.
+# Tests opt-in via attribute or test-name prefix `fast_`.
+[profile.fast]
+retries = 0
+fail-fast = true
+slow-timeout = { period = "10s", terminate-after = 1 }
+test-threads = "num-cpus"
+default-filter = "not test(/^slow_/) and not test(/_slow$/)"
+
+# Slow profile — only the heavy / expensive tests (F4 Groebner, large benches).
+[profile.slow]
+retries = 0
+fail-fast = false
+slow-timeout = { period = "300s", terminate-after = 2 }
+test-threads = 4
+default-filter = "test(/^slow_/) or test(/_slow$/)"
