@@ -8,18 +8,23 @@
 //!
 //! The simplest use case is solving a linear equation with [`SmartSolver`](crate::SmartSolver):
 //!
-//! ```rust,ignore
-//! use thales::{parse_equation, SmartSolver, Solver};
+//! ```rust
+//! use thales::{parse_equation, SmartSolver, Solution, Solver, Variable};
 //!
 //! // Parse and solve: 2x + 3 = 11
 //! let equation = parse_equation("2*x + 3 = 11").unwrap();
 //! let solver = SmartSolver::new();
-//! let (solution, path) = solver.solve(&equation, &"x".into()).unwrap();
+//! let (solution, path) = solver.solve(&equation, &Variable::new("x")).unwrap();
 //!
-//! // Solution is x = 4
-//! use thales::Solution;
+//! for step in &path.steps {
+//!     println!("{}: {}", step.explanation, step.result);
+//! }
+//!
 //! if let Solution::Unique(expr) = solution {
+//!     assert_eq!(expr.evaluate(&Default::default()), Some(4.0));
 //!     println!("x = {}", expr);  // x = 4
+//! } else {
+//!     panic!("Expected a unique solution");
 //! }
 //! ```
 //!
@@ -35,16 +40,16 @@
 //!
 //! Most linear equations have a single solution:
 //!
-//! ```rust,ignore
-//! use thales::{parse_equation, SmartSolver, Solver, Solution};
+//! ```rust
+//! use thales::{parse_equation, SmartSolver, Solution, Solver, Variable};
 //!
 //! let eq = parse_equation("3*x = 12").unwrap();
 //! let solver = SmartSolver::new();
-//! let (solution, _) = solver.solve(&eq, &"x".into()).unwrap();
+//! let (solution, _) = solver.solve(&eq, &Variable::new("x")).unwrap();
 //!
 //! match solution {
 //!     Solution::Unique(expr) => {
-//!         // expr is Expression::Integer(4)
+//!         assert_eq!(expr.evaluate(&Default::default()), Some(4.0));
 //!         println!("Single solution: {}", expr);
 //!     }
 //!     _ => panic!("Expected unique solution"),
@@ -55,14 +60,17 @@
 //!
 //! Quadratic and higher-degree equations can have multiple discrete solutions:
 //!
-//! ```rust,ignore
+//! ```rust
+//! use thales::{parse_equation, SmartSolver, Solution, Solver, Variable};
+//!
 //! // Quadratic: x² - 4 = 0 has solutions x = 2 and x = -2
 //! let eq = parse_equation("x^2 - 4 = 0").unwrap();
-//! let (solution, _) = solver.solve(&eq, &"x".into()).unwrap();
+//! let solver = SmartSolver::new();
+//! let (solution, _) = solver.solve(&eq, &Variable::new("x")).unwrap();
 //!
 //! match solution {
 //!     Solution::Multiple(solutions) => {
-//!         // solutions contains [2, -2]
+//!         assert_eq!(solutions.len(), 2);
 //!         for s in solutions {
 //!             println!("Solution: {}", s);
 //!         }
@@ -73,29 +81,28 @@
 //!
 //! ### No Solution
 //!
-//! Inconsistent equations have no solution:
+//! When the variable terms cancel but a nonzero constant remains, the
+//! quadratic solver returns an error rather than a solution:
 //!
-//! ```rust,ignore
-//! use thales::{parse_equation, SmartSolver, Solver, Solution};
+//! ```rust
+//! use thales::{parse_equation, Solver, Variable};
+//! use thales::solver::{QuadraticSolver, SolverError};
 //!
-//! let eq = parse_equation("0 = 5").unwrap();
-//! let solver = SmartSolver::new();
-//! let (solution, _) = solver.solve(&eq, &"x".into()).unwrap();
-//!
-//! assert!(matches!(solution, Solution::None));
+//! let eq = parse_equation("x^2 = x^2 + 5").unwrap();
+//! let result = QuadraticSolver::new().solve(&eq, &Variable::new("x"));
+//! assert!(matches!(result, Err(SolverError::NoSolution)));
 //! ```
 //!
 //! ### Infinite Solutions
 //!
-//! Identity equations are satisfied by all values:
+//! If both sides cancel completely, every value satisfies the equation:
 //!
-//! ```rust,ignore
-//! use thales::{parse_equation, SmartSolver, Solver, Solution};
+//! ```rust
+//! use thales::{parse_equation, Solution, Solver, Variable};
+//! use thales::solver::QuadraticSolver;
 //!
-//! let eq = parse_equation("x = x").unwrap();
-//! let solver = SmartSolver::new();
-//! let (solution, _) = solver.solve(&eq, &"x".into()).unwrap();
-//!
+//! let eq = parse_equation("x^2 = x^2").unwrap();
+//! let (solution, _) = QuadraticSolver::new().solve(&eq, &Variable::new("x")).unwrap();
 //! assert!(matches!(solution, Solution::Infinite));
 //! ```
 //!
@@ -103,19 +110,22 @@
 //!
 //! Quadratic equations (ax² + bx + c = 0) are solved using the discriminant method:
 //!
-//! ```rust,ignore
-//! use thales::{parse_equation, SmartSolver, Solver, Solution};
+//! ```rust
+//! use thales::{parse_equation, SmartSolver, Solution, Solver, Variable};
 //!
 //! // Solve: x² + 5x + 6 = 0
 //! let eq = parse_equation("x^2 + 5*x + 6 = 0").unwrap();
 //! let solver = SmartSolver::new();
-//! let (solution, path) = solver.solve(&eq, &"x".into()).unwrap();
+//! let (solution, _) = solver.solve(&eq, &Variable::new("x")).unwrap();
 //!
 //! // Solutions: x = -2 and x = -3
 //! match solution {
 //!     Solution::Multiple(solutions) => {
 //!         assert_eq!(solutions.len(), 2);
-//!         // solutions contain x = -2 and x = -3
+//!         let roots: Vec<_> = solutions.iter()
+//!             .map(|s| s.evaluate(&Default::default()).unwrap())
+//!             .collect();
+//!         assert!(roots.contains(&-2.0) && roots.contains(&-3.0));
 //!     }
 //!     _ => panic!("Expected two solutions"),
 //! }
@@ -128,18 +138,26 @@
 //!
 //! ## Polynomial Equations
 //!
-//! Higher-degree polynomial equations use companion matrix methods:
+//! Use `PolynomialSolver` directly for higher-degree polynomials:
 //!
-//! ```rust,ignore
+//! ```rust
+//! use thales::{parse_equation, Solution, Solver, Variable};
+//! use thales::solver::PolynomialSolver;
+//!
 //! // Cubic: x³ - 6x² + 11x - 6 = 0
 //! let eq = parse_equation("x^3 - 6*x^2 + 11*x - 6 = 0").unwrap();
-//! let solver = SmartSolver::new();
-//! let (solution, _) = solver.solve(&eq, &"x".into()).unwrap();
+//! let solver = PolynomialSolver::new();
+//! let (solution, _) = solver.solve(&eq, &Variable::new("x")).unwrap();
 //!
 //! // Solutions: x = 1, x = 2, x = 3
 //! match solution {
 //!     Solution::Multiple(roots) => {
-//!         println!("Found {} roots", roots.len());
+//!         assert_eq!(roots.len(), 3);
+//!         for expected in [1.0, 2.0, 3.0] {
+//!             assert!(roots.iter().any(|root| {
+//!                 (root.evaluate(&Default::default()).unwrap() - expected).abs() < 1e-10
+//!             }));
+//!         }
 //!     }
 //!     _ => panic!("Expected multiple solutions"),
 //! }
@@ -150,29 +168,35 @@
 //! Equations involving trigonometric, exponential, or logarithmic functions often
 //! require numerical methods:
 //!
-//! ```rust,ignore
-//! use thales::{parse_equation, SmartSolver, Solver};
+//! ```rust
+//! use thales::{parse_equation, Solution, Solver, Variable};
+//! use thales::solver::TranscendentalSolver;
 //!
-//! // Solve: sin(x) = 0.5
+//! // Solve sin(x) = 0.5 for the principal value of x.
 //! let eq = parse_equation("sin(x) = 0.5").unwrap();
-//! let solver = SmartSolver::new();
-//! let (solution, _) = solver.solve(&eq, &"x".into()).unwrap();
+//! let solver = TranscendentalSolver::new();
+//! let (solution, _) = solver.solve(&eq, &Variable::new("x")).unwrap();
 //!
-//! // Solution: x = arcsin(0.5) = π/6
+//! let Solution::Unique(expr) = solution else {
+//!     panic!("Expected a principal value");
+//! };
+//! let value = expr.evaluate(&Default::default()).unwrap();
+//! assert!((value - std::f64::consts::FRAC_PI_6).abs() < 1e-10);
 //! ```
 //!
 //! For complex transcendental equations that can't be solved symbolically,
 //! use [`SmartNumericalSolver`](crate::SmartNumericalSolver):
 //!
-//! ```rust,ignore
-//! use thales::{parse_equation, SmartNumericalSolver, NumericalConfig};
+//! ```rust
+//! use thales::{parse_equation, NumericalConfig, SmartNumericalSolver, Variable};
 //!
-//! // Solve: e^x = x + 2 (no closed-form solution)
+//! // Solve: e^x = x + 2
 //! let eq = parse_equation("exp(x) = x + 2").unwrap();
 //! let config = NumericalConfig::default();
 //! let solver = SmartNumericalSolver::new(config);
-//! let solution = solver.solve_for(&eq, "x", 0.0).unwrap();
+//! let (solution, _) = solver.solve(&eq, &Variable::new("x")).unwrap();
 //!
+//! assert!((solution.value.exp() - solution.value - 2.0).abs() < 1e-6);
 //! println!("x ≈ {}", solution.value);
 //! ```
 //!
@@ -180,8 +204,8 @@
 //!
 //! Use the [`Variable`](crate::Variable) type to represent unknowns:
 //!
-//! ```rust,ignore
-//! use thales::{Variable, Expression, BinaryOp, Equation};
+//! ```rust
+//! use thales::{BinaryOp, Expression, Variable};
 //!
 //! let x = Variable::new("x");
 //! let y = Variable::new("y");
@@ -209,7 +233,7 @@
 //!
 //! ### Basic System Example
 //!
-//! ```rust,ignore
+//! ```rust
 //! use thales::{EquationSystem, SystemContext, MultiEquationSolver, parse_equation};
 //!
 //! // Physics example: F = ma and v = u + at
@@ -249,7 +273,7 @@
 //!
 //! The solver automatically chains solutions when one equation's result is needed by another:
 //!
-//! ```rust,ignore
+//! ```rust
 //! use thales::{EquationSystem, SystemContext, MultiEquationSolver, parse_equation};
 //!
 //! let mut system = EquationSystem::new();
@@ -270,15 +294,16 @@
 //!
 //! ## Solver Selection Strategy
 //!
-//! [`SmartSolver`](crate::SmartSolver) selects the appropriate method based on equation structure:
+//! [`SmartSolver`](crate::SmartSolver) tries solvers in order. When you know the equation
+//! type, you can select a solver directly, as in the examples above:
 //!
-//! | Equation Pattern | Solver Used | Example |
+//! | Equation Pattern | Suggested solver | Example |
 //! |------------------|-------------|---------|
-//! | Linear: ax + b = c | Algebraic manipulation | 3x + 5 = 14 |
-//! | Quadratic: ax² + bx + c = 0 | Discriminant formula | x² - 5x + 6 = 0 |
-//! | Polynomial: Σ(aₙxⁿ) = 0 | Companion matrix | x³ - 6x² + 11x - 6 = 0 |
-//! | Transcendental | Symbolic inverse or numerical | sin(x) = 0.5 |
-//! | Implicit/Complex | Numerical root-finding | x = cos(x) |
+//! | Linear: ax + b = c | `SmartSolver` | 3x + 5 = 14 |
+//! | Quadratic: ax² + bx + c = 0 | `QuadraticSolver` | x² - 5x + 6 = 0 |
+//! | Polynomial: Σ(aₙxⁿ) = 0 | `PolynomialSolver` | x³ - 6x² + 11x - 6 = 0 |
+//! | Transcendental | `TranscendentalSolver` | sin(x) = 0.5 |
+//! | Implicit/Complex | `SmartNumericalSolver` | x = cos(x) |
 //!
 //! ## Common Patterns and Tips
 //!
@@ -286,13 +311,13 @@
 //!
 //! Standard workflow for string-based equations:
 //!
-//! ```rust,ignore
-//! use thales::{parse_equation, SmartSolver, Solver, Solution};
+//! ```rust
+//! use thales::{parse_equation, SmartSolver, Solution, Solver, Variable};
 //!
 //! fn solve_equation_string(eq_str: &str, var: &str) -> Option<f64> {
 //!     let equation = parse_equation(eq_str).ok()?;
 //!     let solver = SmartSolver::new();
-//!     let (solution, _) = solver.solve(&equation, &var.into()).ok()?;
+//!     let (solution, _) = solver.solve(&equation, &Variable::new(var)).ok()?;
 //!
 //!     match solution {
 //!         Solution::Unique(expr) => expr.evaluate(&Default::default()),
@@ -307,13 +332,13 @@
 //!
 //! Solve parametric equations by providing values:
 //!
-//! ```rust,ignore
-//! use thales::{parse_equation, SmartSolver, Solver};
+//! ```rust
+//! use thales::{parse_equation, SmartSolver, Solution, Solver, Variable};
 //! use std::collections::HashMap;
 //!
 //! let eq = parse_equation("a*x + b = c").unwrap();
 //! let solver = SmartSolver::new();
-//! let (solution, _) = solver.solve(&eq, &"x".into()).unwrap();
+//! let (solution, _) = solver.solve(&eq, &Variable::new("x")).unwrap();
 //!
 //! // Solution is parametric: x = (c - b) / a
 //! let mut known = HashMap::new();
@@ -325,6 +350,8 @@
 //! if let Solution::Unique(expr) = solution {
 //!     let result = expr.evaluate(&known).unwrap();
 //!     assert_eq!(result, 4.0);
+//! } else {
+//!     panic!("Expected a single expression for x");
 //! }
 //! ```
 //!
@@ -332,15 +359,16 @@
 //!
 //! Always verify critical solutions by substitution:
 //!
-//! ```rust,ignore
-//! use thales::{parse_equation, SmartSolver, Solver, Solution};
+//! ```rust
+//! use thales::{parse_equation, SmartSolver, Solution, Solver, Variable};
 //! use std::collections::HashMap;
 //!
 //! let eq = parse_equation("x^2 - 5*x + 6 = 0").unwrap();
 //! let solver = SmartSolver::new();
-//! let (solution, _) = solver.solve(&eq, &"x".into()).unwrap();
+//! let (solution, _) = solver.solve(&eq, &Variable::new("x")).unwrap();
 //!
 //! if let Solution::Multiple(roots) = solution {
+//!     assert_eq!(roots.len(), 2);
 //!     for root in roots {
 //!         // Substitute back into original equation
 //!         let mut values = HashMap::new();
@@ -351,6 +379,8 @@
 //!         let rhs = eq.right.evaluate(&values).unwrap();
 //!         assert!((lhs - rhs).abs() < 1e-10, "Solution verification failed");
 //!     }
+//! } else {
+//!     panic!("Expected two roots");
 //! }
 //! ```
 //!
@@ -358,15 +388,16 @@
 //!
 //! Handle cases where equations can't be solved:
 //!
-//! ```rust,ignore
-//! use thales::{parse_equation, SmartSolver, Solver, SolverError};
+//! ```rust
+//! use thales::{parse_equation, SmartSolver, Solution, Solver, Variable};
+//! use thales::solver::SolverError;
 //!
 //! fn try_solve(eq_str: &str, var: &str) -> Result<f64, SolverError> {
 //!     let equation = parse_equation(eq_str)
 //!         .map_err(|_| SolverError::Other("Parse error".into()))?;
 //!
 //!     let solver = SmartSolver::new();
-//!     let (solution, _) = solver.solve(&equation, &var.into())?;
+//!     let (solution, _) = solver.solve(&equation, &Variable::new(var))?;
 //!
 //!     match solution {
 //!         Solution::Unique(expr) => {
@@ -378,13 +409,16 @@
 //!         _ => Err(SolverError::Other("Complex solution type".into())),
 //!     }
 //! }
+//!
+//! assert_eq!(try_solve("3*x = 12", "x").unwrap(), 4.0);
+//! assert!(try_solve("not an equation", "x").is_err());
 //! ```
 //!
 //! ## Performance Considerations
 //!
 //! - Linear equations: O(1) - constant time algebraic manipulation
 //! - Quadratic equations: O(1) - discriminant calculation
-//! - Polynomial degree d: O(d²) - companion matrix eigenvalue computation
+//! - Polynomials of degree 5 and above: iterative Durand-Kerner method
 //! - Numerical methods: O(k) - k iterations until convergence
 //!
 //! For performance-critical applications:
